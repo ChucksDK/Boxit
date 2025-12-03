@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boxbollen - Hit Detection Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-deep: #0a0a0a;
+            --bg-surface: #141414;
+            --accent-primary: #ff2d2d;
+            --accent-glow: #ff4444;
+            --accent-ember: #ff6b35;
+            --text-primary: #ffffff;
+            --text-muted: #666666;
+            --text-subtle: #333333;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Space Mono', monospace;
+            background: var(--bg-deep);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Animated background grain */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+            opacity: 0.03;
+            pointer-events: none;
+            z-index: 1000;
+        }
+
+        /* Radial glow behind counter */
+        .glow-backdrop {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, rgba(255, 45, 45, 0.15) 0%, transparent 70%);
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            opacity: 0;
+        }
+
+        .glow-backdrop.active {
+            opacity: 1;
+        }
+
+        /* Main container */
+        .container {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Header */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .logo {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 1.8rem;
+            letter-spacing: 0.15em;
+            color: var(--text-primary);
+        }
+
+        .logo span {
+            color: var(--accent-primary);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-subtle);
+            transition: all 0.3s ease;
+        }
+
+        .status-dot.listening {
+            background: var(--accent-primary);
+            box-shadow: 0 0 10px var(--accent-glow);
+            animation: pulse-dot 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.3); opacity: 0.7; }
+        }
+
+        /* Mode Selection Screen */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 600px;
+        }
+
+        .screen.active {
+            display: flex;
+            animation: fadeIn 0.4s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .screen-title {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 3rem;
+            letter-spacing: 0.1em;
+            margin-bottom: 0.5rem;
+            text-align: center;
+        }
+
+        .screen-subtitle {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            margin-bottom: 3rem;
+            text-align: center;
+        }
+
+        /* Mode Grid */
+        .mode-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+            width: 100%;
+            margin-bottom: 2rem;
+        }
+
+        .mode-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--text-subtle);
+            border-radius: 12px;
+            padding: 1.5rem;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .mode-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-ember));
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.3s ease;
+        }
+
+        .mode-card:hover {
+            border-color: var(--accent-primary);
+            transform: translateY(-4px);
+            box-shadow: 0 20px 40px rgba(255, 45, 45, 0.1);
+        }
+
+        .mode-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .mode-card.full-width {
+            grid-column: span 2;
+        }
+
+        .mode-icon {
+            font-size: 2rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .mode-name {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 1.4rem;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.25rem;
+        }
+
+        .mode-desc {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        /* Calibration Notice */
+        .calibration-notice {
+            background: rgba(255, 45, 45, 0.1);
+            border: 1px solid rgba(255, 45, 45, 0.3);
+            border-radius: 8px;
+            padding: 1rem 1.5rem;
+            font-size: 0.8rem;
+            color: var(--accent-primary);
+            text-align: center;
+            max-width: 400px;
+        }
+
+        /* Game Screen */
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        /* Timer Display */
+        .timer-display {
+            font-family: 'Space Mono', monospace;
+            font-size: 1.5rem;
+            color: var(--text-muted);
+            margin-bottom: 2rem;
+            letter-spacing: 0.2em;
+        }
+
+        .timer-display.countdown {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 8rem;
+            color: var(--accent-primary);
+            text-shadow: 0 0 60px var(--accent-glow);
+            animation: countdown-pulse 1s ease-in-out;
+        }
+
+        @keyframes countdown-pulse {
+            0% { transform: scale(1.5); opacity: 0; }
+            50% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(0.9); opacity: 0.8; }
+        }
+
+        /* Hit Counter */
+        .hit-counter-wrapper {
+            position: relative;
+            margin-bottom: 2rem;
+        }
+
+        /* Amplitude Ring */
+        .amplitude-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 280px;
+            height: 280px;
+            border-radius: 50%;
+            border: 2px solid var(--text-subtle);
+            transition: all 0.05s ease;
+            pointer-events: none;
+        }
+
+        .amplitude-ring.pulse {
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 40px var(--accent-glow), inset 0 0 40px rgba(255, 45, 45, 0.1);
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        .hit-counter {
+            width: 260px;
+            height: 260px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, var(--bg-surface), var(--bg-deep));
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            box-shadow:
+                0 25px 50px rgba(0, 0, 0, 0.5),
+                inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+
+        .hit-count {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 7rem;
+            line-height: 1;
+            color: var(--text-primary);
+            transition: all 0.1s ease;
+        }
+
+        .hit-count.hit {
+            color: var(--accent-primary);
+            text-shadow: 0 0 30px var(--accent-glow);
+            transform: scale(1.1);
+        }
+
+        .hit-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3em;
+            color: var(--text-muted);
+            margin-top: 0.5rem;
+        }
+
+        /* Amplitude Meter */
+        .amplitude-meter {
+            width: 200px;
+            height: 4px;
+            background: var(--text-subtle);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-bottom: 2rem;
+        }
+
+        .amplitude-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-ember));
+            border-radius: 2px;
+            transition: width 0.05s ease;
+            width: 0%;
+        }
+
+        .amplitude-fill.peak {
+            background: var(--accent-ember);
+            box-shadow: 0 0 10px var(--accent-ember);
+        }
+
+        /* Control Buttons */
+        .btn {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            padding: 1rem 2.5rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .btn-primary {
+            background: var(--accent-primary);
+            color: var(--text-primary);
+            box-shadow: 0 4px 20px rgba(255, 45, 45, 0.4);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(255, 45, 45, 0.5);
+        }
+
+        .btn-primary:active {
+            transform: translateY(0);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            color: var(--text-muted);
+            border: 1px solid var(--text-subtle);
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--text-muted);
+            color: var(--text-primary);
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1.5rem;
+        }
+
+        /* Results Screen */
+        .result-score {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 10rem;
+            line-height: 1;
+            background: linear-gradient(180deg, var(--text-primary) 0%, var(--accent-primary) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+            animation: score-reveal 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        @keyframes score-reveal {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .result-label {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3em;
+            color: var(--text-muted);
+            margin-bottom: 2rem;
+        }
+
+        .result-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2rem;
+            margin-bottom: 3rem;
+            padding: 1.5rem;
+            background: var(--bg-surface);
+            border-radius: 12px;
+            border: 1px solid var(--text-subtle);
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 2rem;
+            color: var(--text-primary);
+        }
+
+        .stat-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--text-muted);
+        }
+
+        /* Threshold Slider */
+        .threshold-control {
+            position: fixed;
+            bottom: 2rem;
+            left: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 100;
+        }
+
+        .threshold-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+        }
+
+        .threshold-slider {
+            width: 150px;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            background: var(--text-subtle);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .threshold-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: var(--accent-primary);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+
+        .threshold-value {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.75rem;
+            color: var(--accent-primary);
+        }
+
+        /* Permission Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--bg-surface);
+            border: 1px solid var(--text-subtle);
+            border-radius: 16px;
+            padding: 2.5rem;
+            max-width: 400px;
+            text-align: center;
+            animation: modal-in 0.3s ease;
+        }
+
+        @keyframes modal-in {
+            from { transform: scale(0.9); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .modal-title {
+            font-family: 'Bebas Neue', sans-serif;
+            font-size: 1.8rem;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .modal-text {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            line-height: 1.6;
+            margin-bottom: 1.5rem;
+        }
+
+        /* Hit flash effect */
+        .hit-flash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at center, rgba(255, 45, 45, 0.3) 0%, transparent 70%);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.1s ease;
+            z-index: 50;
+        }
+
+        .hit-flash.active {
+            opacity: 1;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .mode-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .mode-card.full-width {
+                grid-column: span 1;
+            }
+
+            .hit-counter {
+                width: 220px;
+                height: 220px;
+            }
+
+            .amplitude-ring {
+                width: 240px;
+                height: 240px;
+            }
+
+            .hit-count {
+                font-size: 5rem;
+            }
+
+            .result-score {
+                font-size: 7rem;
+            }
+
+            .result-stats {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="glow-backdrop" id="glowBackdrop"></div>
+    <div class="hit-flash" id="hitFlash"></div>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="logo">BOX<span>BOLLEN</span></div>
+        <div class="status-indicator">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">Ready</span>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="container">
+        <!-- Mode Selection Screen -->
+        <section class="screen active" id="modeScreen">
+            <h1 class="screen-title">SELECT MODE</h1>
+            <p class="screen-subtitle">Choose your challenge</p>
+
+            <div class="mode-grid">
+                <div class="mode-card" data-mode="5" data-type="timed">
+                    <div class="mode-icon">5s</div>
+                    <div class="mode-name">5 Second Blitz</div>
+                    <div class="mode-desc">Maximum hits in 5 seconds</div>
+                </div>
+                <div class="mode-card" data-mode="10" data-type="timed">
+                    <div class="mode-icon">10s</div>
+                    <div class="mode-name">10 Second Challenge</div>
+                    <div class="mode-desc">Maximum hits in 10 seconds</div>
+                </div>
+                <div class="mode-card" data-mode="30" data-type="timed">
+                    <div class="mode-icon">30s</div>
+                    <div class="mode-name">30 Second Endurance</div>
+                    <div class="mode-desc">Maximum hits in 30 seconds</div>
+                </div>
+                <div class="mode-card" data-mode="100" data-type="countdown">
+                    <div class="mode-icon">100</div>
+                    <div class="mode-name">Race to 100</div>
+                    <div class="mode-desc">Reach 100 hits fastest</div>
+                </div>
+                <div class="mode-card full-width" data-mode="infinite" data-type="infinite">
+                    <div class="mode-icon">&infin;</div>
+                    <div class="mode-name">Infinite Mode</div>
+                    <div class="mode-desc">Practice without limits - tap anywhere to stop</div>
+                </div>
+            </div>
+
+            <button class="btn btn-secondary" id="testMicBtn" style="margin-bottom: 1.5rem;">
+                Test Microphone
+            </button>
+            <div class="calibration-notice">
+                Tip: Hit the ball while testing to see levels in bottom-left panel. Adjust threshold so your hits cross the red line.
+            </div>
+        </section>
+
+        <!-- Game Screen -->
+        <section class="screen" id="gameScreen">
+            <div class="game-container">
+                <div class="timer-display" id="timerDisplay">00:00</div>
+
+                <div class="hit-counter-wrapper">
+                    <div class="amplitude-ring" id="amplitudeRing"></div>
+                    <div class="hit-counter">
+                        <div class="hit-count" id="hitCount">0</div>
+                        <div class="hit-label">Hits</div>
+                    </div>
+                </div>
+
+                <div class="amplitude-meter">
+                    <div class="amplitude-fill" id="amplitudeFill"></div>
+                </div>
+
+                <button class="btn btn-secondary" id="stopBtn" style="display: none;">Stop</button>
+            </div>
+        </section>
+
+        <!-- Results Screen -->
+        <section class="screen" id="resultsScreen">
+            <div class="result-score" id="resultScore">0</div>
+            <div class="result-label">Total Hits</div>
+
+            <div class="result-stats">
+                <div class="stat-item">
+                    <div class="stat-value" id="statTime">0.00s</div>
+                    <div class="stat-label">Time</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="statRate">0.0</div>
+                    <div class="stat-label">Hits/Sec</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="statPeak">0</div>
+                    <div class="stat-label">Peak Amp</div>
+                </div>
+            </div>
+
+            <div class="btn-group">
+                <button class="btn btn-secondary" id="backBtn">Back</button>
+                <button class="btn btn-primary" id="retryBtn">Try Again</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Threshold Control -->
+    <div class="threshold-control">
+        <span class="threshold-label">Sensitivity</span>
+        <input type="range" class="threshold-slider" id="thresholdSlider" min="0.02" max="0.5" step="0.01" value="0.12">
+        <span class="threshold-value" id="thresholdValue">0.12</span>
+        <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #333;">
+            <span class="threshold-label">Live Level</span>
+            <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
+                <div style="width: 100px; height: 6px; background: #222; border-radius: 3px; overflow: hidden;">
+                    <div id="liveLevel" style="height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ff2d2d); transition: width 0.05s;"></div>
+                </div>
+                <span id="liveLevelValue" style="font-family: 'Space Mono', monospace; font-size: 0.7rem; color: #666; min-width: 35px;">0.00</span>
+            </div>
+            <div id="thresholdLine" style="width: 100px; height: 1px; background: #ff2d2d; margin-top: -7px; margin-left: 0; transition: margin-left 0.1s;"></div>
+        </div>
+    </div>
+
+    <!-- Permission Modal -->
+    <div class="modal-overlay" id="permissionModal">
+        <div class="modal">
+            <div class="modal-icon">🎤</div>
+            <h2 class="modal-title">Microphone Access</h2>
+            <p class="modal-text">
+                Boxbollen needs microphone access to detect your hits.
+                Your audio is processed locally and never leaves your device.
+            </p>
+            <button class="btn btn-primary" id="grantPermissionBtn">Enable Microphone</button>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // BOXBOLLEN - Hit Detection Demo
+        // ============================================
+
+        class HitDetector {
+            constructor() {
+                this.audioContext = null;
+                this.analyser = null;
+                this.microphone = null;
+                this.isListening = false;
+
+                // Detection parameters
+                this.threshold = 0.12;
+                this.minHitIntervalMs = 50;
+                this.lastHitTime = 0;
+
+                // Callbacks
+                this.onHit = null;
+                this.onAmplitude = null;
+
+                // Audio processing
+                this.dataArray = null;
+                this.bufferLength = 0;
+
+                // Peak tracking
+                this.peakAmplitude = 0;
+            }
+
+            async initialize() {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        audio: {
+                            echoCancellation: false,
+                            noiseSuppression: false,
+                            autoGainControl: false
+                        }
+                    });
+
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    this.analyser = this.audioContext.createAnalyser();
+                    this.microphone = this.audioContext.createMediaStreamSource(stream);
+
+                    // Configure analyser
+                    this.analyser.fftSize = 2048;
+                    this.analyser.smoothingTimeConstant = 0.3;
+                    this.bufferLength = this.analyser.frequencyBinCount;
+                    this.dataArray = new Uint8Array(this.bufferLength);
+
+                    // Create bandpass filter (200Hz - 4000Hz)
+                    const highpass = this.audioContext.createBiquadFilter();
+                    highpass.type = 'highpass';
+                    highpass.frequency.value = 100;  // Lower to catch rubber ball thuds
+
+                    const lowpass = this.audioContext.createBiquadFilter();
+                    lowpass.type = 'lowpass';
+                    lowpass.frequency.value = 6000;  // Higher to catch rubber ball snaps
+
+                    // Connect: mic -> highpass -> lowpass -> analyser
+                    this.microphone.connect(highpass);
+                    highpass.connect(lowpass);
+                    lowpass.connect(this.analyser);
+
+                    return true;
+                } catch (error) {
+                    console.error('Failed to initialize audio:', error);
+                    return false;
+                }
+            }
+
+            start() {
+                if (!this.analyser) return;
+                this.isListening = true;
+                this.peakAmplitude = 0;
+                this.processAudio();
+            }
+
+            stop() {
+                this.isListening = false;
+            }
+
+            setThreshold(value) {
+                this.threshold = value;
+            }
+
+            processAudio() {
+                if (!this.isListening) return;
+
+                this.analyser.getByteTimeDomainData(this.dataArray);
+
+                // Calculate RMS amplitude
+                let sum = 0;
+                for (let i = 0; i < this.bufferLength; i++) {
+                    const value = (this.dataArray[i] - 128) / 128;
+                    sum += value * value;
+                }
+                const rms = Math.sqrt(sum / this.bufferLength);
+
+                // Track peak
+                if (rms > this.peakAmplitude) {
+                    this.peakAmplitude = rms;
+                }
+
+                // Emit amplitude
+                if (this.onAmplitude) {
+                    this.onAmplitude(rms);
+                }
+
+                // Detect hit
+                const now = performance.now();
+                if (rms > this.threshold && (now - this.lastHitTime) > this.minHitIntervalMs) {
+                    this.lastHitTime = now;
+                    if (this.onHit) {
+                        this.onHit();
+                    }
+                }
+
+                requestAnimationFrame(() => this.processAudio());
+            }
+
+            getPeakAmplitude() {
+                return this.peakAmplitude;
+            }
+        }
+
+        // ============================================
+        // Game Controller
+        // ============================================
+
+        class GameController {
+            constructor() {
+                this.hitDetector = new HitDetector();
+                this.hitCount = 0;
+                this.startTime = 0;
+                this.gameMode = null;
+                this.gameType = null;
+                this.gameDuration = 0;
+                this.timerInterval = null;
+                this.countdownValue = 3;
+                this.isGameActive = false;
+
+                // DOM Elements
+                this.screens = {
+                    mode: document.getElementById('modeScreen'),
+                    game: document.getElementById('gameScreen'),
+                    results: document.getElementById('resultsScreen')
+                };
+
+                this.elements = {
+                    hitCount: document.getElementById('hitCount'),
+                    timerDisplay: document.getElementById('timerDisplay'),
+                    amplitudeFill: document.getElementById('amplitudeFill'),
+                    amplitudeRing: document.getElementById('amplitudeRing'),
+                    glowBackdrop: document.getElementById('glowBackdrop'),
+                    hitFlash: document.getElementById('hitFlash'),
+                    statusDot: document.getElementById('statusDot'),
+                    statusText: document.getElementById('statusText'),
+                    stopBtn: document.getElementById('stopBtn'),
+                    resultScore: document.getElementById('resultScore'),
+                    statTime: document.getElementById('statTime'),
+                    statRate: document.getElementById('statRate'),
+                    statPeak: document.getElementById('statPeak'),
+                    thresholdSlider: document.getElementById('thresholdSlider'),
+                    thresholdValue: document.getElementById('thresholdValue'),
+                    permissionModal: document.getElementById('permissionModal')
+                };
+
+                this.init();
+            }
+
+            init() {
+                // Mode selection
+                document.querySelectorAll('.mode-card').forEach(card => {
+                    card.addEventListener('click', () => {
+                        this.gameMode = card.dataset.mode;
+                        this.gameType = card.dataset.type;
+
+                        if (this.gameType === 'timed') {
+                            this.gameDuration = parseInt(this.gameMode) * 1000;
+                        }
+
+                        this.startGame();
+                    });
+                });
+
+                // Control buttons
+                this.elements.stopBtn.addEventListener('click', () => this.endGame());
+                document.getElementById('backBtn').addEventListener('click', () => {
+                    this.stopTestMode();
+                    this.showScreen('mode');
+                });
+                document.getElementById('retryBtn').addEventListener('click', () => this.startGame());
+
+                // Test mic button
+                this.testMicBtn = document.getElementById('testMicBtn');
+                this.isTestMode = false;
+                this.testMicBtn.addEventListener('click', () => this.toggleTestMode());
+
+                // Threshold slider
+                this.elements.thresholdSlider.addEventListener('input', (e) => {
+                    const value = parseFloat(e.target.value);
+                    this.hitDetector.setThreshold(value);
+                    this.elements.thresholdValue.textContent = value.toFixed(2);
+                });
+
+                // Permission button
+                document.getElementById('grantPermissionBtn').addEventListener('click', async () => {
+                    const success = await this.hitDetector.initialize();
+                    if (success) {
+                        this.elements.permissionModal.classList.remove('active');
+                        this.beginCountdown();
+                    }
+                });
+
+                // Set up hit detector callbacks
+                this.hitDetector.onHit = () => this.onHit();
+                this.hitDetector.onAmplitude = (amp) => this.onAmplitude(amp);
+
+                // Infinite mode: click anywhere to stop
+                this.screens.game.addEventListener('click', (e) => {
+                    if (this.isGameActive && this.gameType === 'infinite' && e.target !== this.elements.stopBtn) {
+                        this.endGame();
+                    }
+                });
+            }
+
+            showScreen(name) {
+                Object.values(this.screens).forEach(s => s.classList.remove('active'));
+                this.screens[name].classList.add('active');
+            }
+
+            async startGame() {
+                this.hitCount = 0;
+                this.elements.hitCount.textContent = '0';
+                this.elements.hitCount.classList.remove('hit');
+
+                // Check if we need permission
+                if (!this.hitDetector.audioContext) {
+                    this.elements.permissionModal.classList.add('active');
+                    return;
+                }
+
+                this.beginCountdown();
+            }
+
+            beginCountdown() {
+                this.showScreen('game');
+                this.elements.stopBtn.style.display = 'none';
+                this.countdownValue = 3;
+
+                this.elements.timerDisplay.classList.add('countdown');
+                this.elements.timerDisplay.textContent = this.countdownValue;
+
+                const countdownInterval = setInterval(() => {
+                    this.countdownValue--;
+
+                    if (this.countdownValue > 0) {
+                        this.elements.timerDisplay.textContent = this.countdownValue;
+                        this.elements.timerDisplay.style.animation = 'none';
+                        void this.elements.timerDisplay.offsetWidth;
+                        this.elements.timerDisplay.style.animation = 'countdown-pulse 1s ease-in-out';
+                    } else if (this.countdownValue === 0) {
+                        this.elements.timerDisplay.textContent = 'GO!';
+                        this.elements.timerDisplay.style.animation = 'none';
+                        void this.elements.timerDisplay.offsetWidth;
+                        this.elements.timerDisplay.style.animation = 'countdown-pulse 1s ease-in-out';
+                    } else {
+                        clearInterval(countdownInterval);
+                        this.beginPlaying();
+                    }
+                }, 1000);
+            }
+
+            beginPlaying() {
+                this.isGameActive = true;
+                this.startTime = performance.now();
+
+                this.elements.timerDisplay.classList.remove('countdown');
+                this.elements.glowBackdrop.classList.add('active');
+                this.elements.statusDot.classList.add('listening');
+                this.elements.statusText.textContent = 'Listening';
+
+                if (this.gameType === 'infinite') {
+                    this.elements.stopBtn.style.display = 'block';
+                }
+
+                // Start listening
+                this.hitDetector.start();
+
+                // Start timer
+                this.timerInterval = setInterval(() => this.updateTimer(), 10);
+
+                // Set game end timer for timed modes
+                if (this.gameType === 'timed') {
+                    setTimeout(() => this.endGame(), this.gameDuration);
+                }
+            }
+
+            updateTimer() {
+                const elapsed = performance.now() - this.startTime;
+
+                if (this.gameType === 'timed') {
+                    const remaining = Math.max(0, this.gameDuration - elapsed);
+                    const seconds = Math.floor(remaining / 1000);
+                    const ms = Math.floor((remaining % 1000) / 10);
+                    this.elements.timerDisplay.textContent = `${seconds.toString().padStart(2, '0')}:${ms.toString().padStart(2, '0')}`;
+                } else if (this.gameType === 'countdown') {
+                    const remaining = parseInt(this.gameMode) - this.hitCount;
+                    this.elements.timerDisplay.textContent = `${remaining} left`;
+                } else {
+                    const seconds = Math.floor(elapsed / 1000);
+                    const ms = Math.floor((elapsed % 1000) / 10);
+                    this.elements.timerDisplay.textContent = `${seconds.toString().padStart(2, '0')}:${ms.toString().padStart(2, '0')}`;
+                }
+            }
+
+            onHit() {
+                if (!this.isGameActive) return;
+
+                this.hitCount++;
+                this.elements.hitCount.textContent = this.hitCount;
+
+                // Visual feedback
+                this.elements.hitCount.classList.add('hit');
+                this.elements.amplitudeRing.classList.add('pulse');
+                this.elements.hitFlash.classList.add('active');
+
+                setTimeout(() => {
+                    this.elements.hitCount.classList.remove('hit');
+                    this.elements.amplitudeRing.classList.remove('pulse');
+                    this.elements.hitFlash.classList.remove('active');
+                }, 100);
+
+                // Check for countdown completion
+                if (this.gameType === 'countdown' && this.hitCount >= parseInt(this.gameMode)) {
+                    this.endGame();
+                }
+            }
+
+            onAmplitude(amp) {
+                const percentage = Math.min(100, amp * 200);
+                this.elements.amplitudeFill.style.width = `${percentage}%`;
+
+                if (amp > this.hitDetector.threshold * 0.8) {
+                    this.elements.amplitudeFill.classList.add('peak');
+                } else {
+                    this.elements.amplitudeFill.classList.remove('peak');
+                }
+
+                // Update live level display (always visible for calibration)
+                const liveLevel = document.getElementById('liveLevel');
+                const liveLevelValue = document.getElementById('liveLevelValue');
+                const thresholdLine = document.getElementById('thresholdLine');
+
+                const livePct = Math.min(100, amp * 200);
+                liveLevel.style.width = `${livePct}%`;
+                liveLevelValue.textContent = amp.toFixed(2);
+                liveLevelValue.style.color = amp > this.hitDetector.threshold ? '#ff2d2d' : '#666';
+
+                // Position threshold line
+                const thresholdPct = Math.min(100, this.hitDetector.threshold * 200);
+                thresholdLine.style.marginLeft = `${thresholdPct}px`;
+            }
+
+            endGame() {
+                if (!this.isGameActive) return;
+
+                this.isGameActive = false;
+                this.hitDetector.stop();
+                clearInterval(this.timerInterval);
+
+                const elapsed = performance.now() - this.startTime;
+                const seconds = elapsed / 1000;
+                const hitsPerSecond = this.hitCount / seconds;
+                const peakAmp = this.hitDetector.getPeakAmplitude();
+
+                // Update UI
+                this.elements.glowBackdrop.classList.remove('active');
+                this.elements.statusDot.classList.remove('listening');
+                this.elements.statusText.textContent = 'Ready';
+                this.elements.stopBtn.style.display = 'none';
+
+                // Show results
+                this.elements.resultScore.textContent = this.hitCount;
+                this.elements.statTime.textContent = `${seconds.toFixed(2)}s`;
+                this.elements.statRate.textContent = hitsPerSecond.toFixed(1);
+                this.elements.statPeak.textContent = (peakAmp * 100).toFixed(0) + '%';
+
+                this.showScreen('results');
+            }
+
+            async toggleTestMode() {
+                if (this.isTestMode) {
+                    this.stopTestMode();
+                } else {
+                    await this.startTestMode();
+                }
+            }
+
+            async startTestMode() {
+                // Initialize audio if needed
+                if (!this.hitDetector.audioContext) {
+                    const success = await this.hitDetector.initialize();
+                    if (!success) {
+                        alert('Could not access microphone. Please grant permission.');
+                        return;
+                    }
+                }
+
+                this.isTestMode = true;
+                this.hitDetector.start();
+                this.testMicBtn.textContent = 'Stop Testing';
+                this.testMicBtn.style.background = 'var(--accent-primary)';
+                this.testMicBtn.style.color = 'white';
+                this.testMicBtn.style.borderColor = 'var(--accent-primary)';
+                this.elements.statusDot.classList.add('listening');
+                this.elements.statusText.textContent = 'Testing';
+            }
+
+            stopTestMode() {
+                if (!this.isTestMode) return;
+
+                this.isTestMode = false;
+                this.hitDetector.stop();
+                this.testMicBtn.textContent = 'Test Microphone';
+                this.testMicBtn.style.background = '';
+                this.testMicBtn.style.color = '';
+                this.testMicBtn.style.borderColor = '';
+                this.elements.statusDot.classList.remove('listening');
+                this.elements.statusText.textContent = 'Ready';
+            }
+        }
+
+        // Initialize
+        const game = new GameController();
+    </script>
+</body>
+</html>
